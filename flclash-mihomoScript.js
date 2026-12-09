@@ -9,6 +9,9 @@
  *   移除 Bettbox 图形化开关元数据（Compatible_With_Bettbox，FlClash 不读取）；其余策略组、规则、DNS 不变。
  * 注意：仅适用于覆写机场订阅（读取 config.proxies）；不要覆写手写配置。
  * 配套：FlClash「网络 → 覆写项」的 DNS/TUN 覆写项请留空，避免覆盖本脚本的 DNS/TUN。
+ * 本地优化（2026-12-10）：关局域网开放代理；通知节点强词无条件过滤、重名节点加后缀保留、
+ *   节点与策略组撞名自动加前缀；全局「自动选择」改 Concord smart 组（地区组仍 url-test）；
+ *   省电：log-level=warning、find-process-mode=off、NTP 关闭。
  */
 
 // --- 静态配置区域 ---
@@ -121,6 +124,11 @@ const dialerProxyName = '链式中转';
 // 定义全局排除节点的正则表达式，用于排除非地区节点
 const excludeFilter =
   /群|返利|循环|官网|客服|网站|网址|获取|订阅|流量|到期|机场|下次|版本|官址|备用|过期|已用|联系|邮箱|工单|贩卖|通知|倒卖|防止|地址|频道|电报|无法|说明|提示|访问|支持|教程|关注|更新|作者|加入|超时|收藏|优惠|福利|邀请|好友|失联|选择|剩余|公益|发布|DIZTNA|通路|登录|禁止|定时|渠道|牢记|永久|余额|阁下|本站|刷新|导航|建议|重置|以下|过滤|⚠️|@|t\.me\/\+|\bexpire\b|\bhttps?:\/\/|\.com|\btraffic\b/iu;
+
+// 通知节点强词：剩余/到期/流量等是机场信息节点（非真实节点）的标志，
+// 即使带地区名（如「香港 剩余流量 100GB」）也无条件过滤，避免进自动选择组被选中。
+// 取舍：真实节点名若含「流量」等词（如「香港流量优化」）也会被误杀，属有意从严。
+const noticeFilter = /剩余|到期|过期|流量|已用|余额|续费|欠费|\bexpire\b|\btraffic\b/iu;
 
 // 屏蔽代理QUIC流量
 const blockForeignQuic = [
@@ -357,6 +365,23 @@ const urlTestBaseOption = {
   hidden: true,
 };
 
+// smart策略组通用配置（Concord 独有，地区自动组仍用 url-test）
+// 字段依据 Concord 源码 crates/config/src/group.rs：通用字段 url/interval/timeout/
+// max-failed-times/empty-fallback/lazy/exclude-type/hidden/icon 对所有组类型都读，
+// smart 另读 tolerance 与 policy-priority；uselightgbm/collectdata/sample-rate/
+// prefer-asn 会被忽略并告警，故不写。smart 按探测延迟+真实失败评分选点，
+// 节点级失败时在同一连接内自动换成员重拨（最多再试 2 个），补 Concord 无拨号重试的短板。
+const smartBaseOption = {
+  ...groupBaseOption,
+  type: 'smart',
+  interval: 600,
+  lazy: true,
+  tolerance: 50,
+  'exclude-type': 'DIRECT',
+  icon: `${iconBaseUrl}Auto.svg`,
+  hidden: true,
+};
+
 // load-balance策略组通用配置
 const loadBalanceBaseOption = {
   ...groupBaseOption,
@@ -379,7 +404,7 @@ const baseGroups = [
   },
   {
     name: '自动选择',
-    baseOption: urlTestBaseOption,
+    baseOption: smartBaseOption,
     includeAll: true,
     icon: `${iconBaseUrl}Auto.svg`,
   },
@@ -788,6 +813,30 @@ const serviceConfigs = [
 // ---节点过滤、重命名及验证---
 
 /**
+ * 保留名集合：脚本生成的全部策略组名 + 直连节点名 + 内置出站名。
+ * 订阅节点与之同名会造成内核命名空间冲突，过滤时自动加「节点·」前缀避开。
+ */
+const reservedNames = new Set([
+  'GLOBAL',
+  'DIRECT',
+  'REJECT',
+  'REJECT-DROP',
+  'PASS',
+  '默认代理',
+  '漏网之鱼',
+  '直连',
+  '其他节点',
+  '其他节点-自动选择',
+  '自建节点',
+  '链式落地',
+  dialerProxyName,
+  ...directProxies.map((proxy) => proxy.name),
+  ...baseGroups.map((group) => group.name),
+  ...serviceConfigs.map((svc) => svc.name),
+  ...allRegionDefinitions.flatMap((region) => [region.name, `${region.name}-自动选择`]),
+]);
+
+/**
  * 零宽/不可见字符：部分机场会在节点名中逐字符插入这类字符（如 H\u200BK），会打断地区、倍率等正则匹配。
  *
  * 刻意排除三类「有语义」的字符，避免误伤：
@@ -902,6 +951,9 @@ function filterAndNormalizeProxies(config) {
 
     const matchableName = toMatchableName(proxy.name);
 
+    // 通知节点强词无条件过滤，不因带地区名而豁免
+    if (noticeFilter.test(matchableName)) return false;
+
     if (lowRateRegex?.test(matchableName) || highRateRegex?.test(matchableName)) return false;
 
     if (!filterNonRegionProxiesEnabled) return true;
@@ -914,16 +966,32 @@ function filterAndNormalizeProxies(config) {
   const renameMap = new Map();
   const normalizedProxies = [];
   const uniqueNames = new Set();
+  const exactDuplicates = new Set();
 
   for (const rawProxy of filteredRawProxies) {
     const normalized = normalizeProxyName(rawProxy);
-    if (normalized.name !== rawProxy.name) {
-      renameMap.set(rawProxy.name, normalized.name);
+
+    // 完全相同的重复节点（标准化名 + server + port 都相同）才去重；
+    // 同名但不同 server/port 是不同线路，保留并加 -2/-3 后缀。
+    const exactKey = `${normalized.name}\u0000${normalized.server ?? ''}\u0000${normalized.port ?? ''}`;
+    if (exactDuplicates.has(exactKey)) continue;
+    exactDuplicates.add(exactKey);
+
+    // 与策略组/直连节点/内置出站撞名时加前缀；仍重名则加数字后缀
+    let finalName = reservedNames.has(normalized.name) ? `节点·${normalized.name}` : normalized.name;
+    if (uniqueNames.has(finalName)) {
+      let suffix = 2;
+      while (uniqueNames.has(`${finalName}-${suffix}`) || reservedNames.has(`${finalName}-${suffix}`)) {
+        suffix += 1;
+      }
+      finalName = `${finalName}-${suffix}`;
     }
-    if (!uniqueNames.has(normalized.name)) {
-      uniqueNames.add(normalized.name);
-      normalizedProxies.push(normalized);
+    uniqueNames.add(finalName);
+
+    if (finalName !== rawProxy.name && !renameMap.has(rawProxy.name)) {
+      renameMap.set(rawProxy.name, finalName);
     }
+    normalizedProxies.push(finalName === normalized.name ? normalized : { ...normalized, name: finalName });
   }
 
   const normalizedProxyNames = new Set(normalizedProxies.map((p) => p.name));
@@ -1049,7 +1117,7 @@ function buildCustomizeGroups(filteredProxies, customizeList = customizeProxies)
   for (const proxy of customizeList) {
     const normalized = normalizeProxyName(proxy);
     let name = normalized.name;
-    while (usedNames.has(name)) {
+    while (usedNames.has(name) || reservedNames.has(name)) {
       name = normalizeProxyName({ name: `${customPrefix}${name}` }).name.replace(`${customPrefix} `, customPrefix);
     }
     usedNames.add(name);
@@ -1125,7 +1193,7 @@ function buildFunctionalGroups(filteredProxies, generatedRegionGroups, customize
     };
 
     const autoSelectGroup = {
-      ...urlTestBaseOption,
+      ...smartBaseOption,
       name: '自动选择',
       proxies: allProxiesNames,
       hidden: true,
@@ -2167,23 +2235,30 @@ function main(config) {
   ];
 
   newConfig['mixed-port'] = 7890;
-  newConfig['allow-lan'] = true;
+  // 关局域网开放：allow-lan=false 且只绑回环，公共 WiFi/热点下同网段无人能白用代理流量。
+  // FlClash TUN 模式走虚拟网卡、不受影响，本机应用仍可用 127.0.0.1:7890。
+  // 想局域网共享给其他设备：改 allow-lan=true、bind-address='*'，
+  // 并务必另加 authentication: ['用户名:密码']，否则等于无认证开放代理。
+  newConfig['allow-lan'] = false;
   newConfig['ipv6'] = true;
   newConfig['mode'] = 'rule';
-  newConfig['log-level'] = 'info';
-  newConfig['bind-address'] = '*';
+  // 省电/隐私：warning 少写日志，也不在日志里留满访问域名；排查问题时可临时改回 info
+  newConfig['log-level'] = 'warning';
+  newConfig['bind-address'] = '127.0.0.1';
   newConfig['unified-delay'] = true;
   newConfig['tcp-concurrent'] = true;
   newConfig['keep-alive-interval'] = 60;
-  newConfig['find-process-mode'] = 'strict';
+  // 全脚本无 PROCESS 规则，进程匹配纯属耗电，关闭
+  newConfig['find-process-mode'] = 'off';
 
   newConfig['profile'] = {
     'store-selected': true,
     'store-fake-ip': true,
   };
 
+  // NTP 关闭：手机系统已同步时间，无需内核再定期校时（结构保留，想开改回 true）
   newConfig['ntp'] = {
-    enable: true,
+    enable: false,
     'write-to-system': false,
     server: 'ntp.aliyun.com',
     port: 123,
