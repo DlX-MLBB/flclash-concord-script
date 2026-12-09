@@ -17,6 +17,9 @@
  *      （Concord 无 stack 选项、自带用户态协议栈，故不写 tun.stack）。
  *   4. allow-lan 仍为 false、只绑 127.0.0.1（安全默认与手机版一致，共享方法见 main 内注释）。
  * 其余（节点过滤、smart 自动选择、DNS、策略组、规则集、开关默认值）与手机版一致。
+ * 防 DNS 泄漏（2026-12-10）：全部上游加密（删明文 114/国内明文/国外明文 1.1.1.1，抖音改加密 chinaDNS）、
+ *   IP 规则全加 no-resolve、删 nameserver-policy '*' 误导行；机场加密私有 DNS 只保留给节点域名解析
+ *   （proxy-server-nameserver，强制 #DIRECT），明文私有 DNS 丢弃。
  *
  * 注意：仅适用于覆写机场订阅（读取 config.proxies）；不要覆写手写配置。
  * 配套：FlClash「网络 → 覆写项」的 DNS/TUN 覆写项请留空，避免覆盖本脚本的 DNS/TUN；
@@ -522,7 +525,7 @@ const serviceConfigs = [
     },
     icon: `${iconBaseUrl}Google.svg`,
     rules: ['RULE-SET,google,Google'],
-    ipRules: ['RULE-SET,google_ip,Google'],
+    ipRules: ['RULE-SET,google_ip,Google,no-resolve'],
   },
   {
     name: 'AI',
@@ -574,7 +577,7 @@ const serviceConfigs = [
     },
     icon: `${iconBaseUrl}Microsoft.svg`,
     rules: ['RULE-SET,microsoft,Microsoft'],
-    ipRules: ['RULE-SET,microsoft_ip,Microsoft'],
+    ipRules: ['RULE-SET,microsoft_ip,Microsoft,no-resolve'],
   },
   {
     name: 'Apple',
@@ -594,7 +597,7 @@ const serviceConfigs = [
     },
     icon: `${iconBaseUrl}Apple.svg`,
     rules: ['RULE-SET,apple,Apple'],
-    ipRules: ['RULE-SET,apple_ip,Apple'],
+    ipRules: ['RULE-SET,apple_ip,Apple,no-resolve'],
   },
   {
     name: 'Telegram',
@@ -613,7 +616,7 @@ const serviceConfigs = [
     },
     icon: `${iconBaseUrl}Telegram.svg`,
     rules: ['RULE-SET,telegram,Telegram'],
-    ipRules: ['RULE-SET,telegram_ip,Telegram'],
+    ipRules: ['RULE-SET,telegram_ip,Telegram,no-resolve'],
   },
   {
     name: 'Steam',
@@ -633,7 +636,7 @@ const serviceConfigs = [
     },
     icon: `${iconBaseUrl}Steam.svg`,
     rules: ['RULE-SET,steam,Steam'],
-    ipRules: ['RULE-SET,steam_ip,Steam'],
+    ipRules: ['RULE-SET,steam_ip,Steam,no-resolve'],
   },
   {
     name: 'TikTok',
@@ -653,7 +656,7 @@ const serviceConfigs = [
     },
     icon: `${iconBaseUrl}TikTok.svg`,
     rules: ['RULE-SET,tiktok,TikTok'],
-    ipRules: ['RULE-SET,tiktok_ip,TikTok'],
+    ipRules: ['RULE-SET,tiktok_ip,TikTok,no-resolve'],
   },
   {
     name: 'Twitter',
@@ -672,7 +675,7 @@ const serviceConfigs = [
     },
     icon: `${iconBaseUrl}Twitter.svg`,
     rules: ['RULE-SET,twitter,Twitter'],
-    ipRules: ['RULE-SET,twitter_ip,Twitter'],
+    ipRules: ['RULE-SET,twitter_ip,Twitter,no-resolve'],
   },
   {
     name: 'Reddit',
@@ -704,7 +707,7 @@ const serviceConfigs = [
     },
     icon: `${iconBaseUrl}Meta.svg`,
     rules: ['RULE-SET,meta,Meta'],
-    ipRules: ['RULE-SET,facebook_ip,Meta'],
+    ipRules: ['RULE-SET,facebook_ip,Meta,no-resolve'],
   },
   {
     name: 'Line',
@@ -736,7 +739,7 @@ const serviceConfigs = [
     },
     icon: `${iconBaseUrl}Netflix.svg`,
     rules: ['RULE-SET,netflix,Netflix'],
-    ipRules: ['RULE-SET,netflix_ip,Netflix'],
+    ipRules: ['RULE-SET,netflix_ip,Netflix,no-resolve'],
   },
   {
     name: 'Emby',
@@ -784,7 +787,7 @@ const serviceConfigs = [
     },
     icon: `${iconBaseUrl}Spotify.svg`,
     rules: ['RULE-SET,spotify,Spotify'],
-    ipRules: ['RULE-SET,spotify_ip,Spotify'],
+    ipRules: ['RULE-SET,spotify_ip,Spotify,no-resolve'],
   },
   {
     name: 'Crypto',
@@ -1661,11 +1664,19 @@ const commonDnsList = [
   'dns.apple',
 ];
 
-// 国内外 DNS 定义
-const chinaDNS = ['223.5.5.5#DIRECT', '119.29.29.29#DIRECT'];
-const foreignDNS = ['1.1.1.1#默认代理', 'https://dns.google/dns-query#默认代理'];
-const defaultDNS = ['114.114.114.114#DIRECT', 'tls://223.5.5.5#DIRECT', 'https://1.12.12.12/dns-query#DIRECT'];
-const proxyServerDNS = ['114.114.114.114#DIRECT', 'tls://223.5.5.5#DIRECT', 'https://doh.pub/dns-query#DIRECT'];
+// 国内外 DNS 定义（防泄漏：全部加密，不留明文 UDP）
+// Concord 对列表内所有服务器并发查询、取最快应答，混一条明文就等于每次查询必明文发一份，
+// 故删掉原明文 114.114.114.114 与国内明文 223.5.5.5/119.29.29.29、国外明文 1.1.1.1。
+// 恢复方法（不建议）：把对应明文条目加回下面数组即可。
+// chinaDNS/direct：国内域名与直连连接改走加密 DoH/DoT 直连，防运营商窥探与污染；
+// 阿里/腾讯仍能看到查询内容，这是国内分流调度准确性的必要取舍。
+const chinaDNS = ['https://doh.pub/dns-query#DIRECT', 'tls://223.5.5.5#DIRECT'];
+const foreignDNS = ['https://1.1.1.1/dns-query#默认代理', 'https://dns.google/dns-query#默认代理'];
+// default-nameserver 负责解析 DoH 服务器域名等冷启动查询：只留 IP 型加密条目，
+// 不依赖域名解析即可用（tls://223.5.5.5 为 IP 型 DoT，https://1.12.12.12 为 doh.pub 的 IP 型 DoH）。
+const defaultDNS = ['tls://223.5.5.5#DIRECT', 'https://1.12.12.12/dns-query#DIRECT'];
+// 节点域名解析：加密直连（节点未连通前无法经代理查询）；doh.pub 的 IP 已在 hosts 预置。
+const proxyServerDNS = ['tls://223.5.5.5#DIRECT', 'https://doh.pub/dns-query#DIRECT'];
 
 /**
  * hosts 匹配优先级：精确 > +. > . > *（同级按出现顺序）
@@ -1869,24 +1880,21 @@ function applyHostsToProxies(proxies, hosts) {
 }
 
 /**
- * 剥离 DNS 地址的 # 策略组后缀；
- * 参数包含 direct 或 直连 时，强制改为 #DIRECT
+ * 判断 DNS 是否为加密通道（DoH https:// 或 DoT tls://，忽略 # 后缀与大小写）
  */
-function stripDnsSuffix(dns) {
-  const str = String(dns);
+function isEncryptedDns(dns) {
+  return /^\s*(https|tls):\/\//i.test(String(dns ?? ''));
+}
+
+/**
+ * 把加密 DNS 规范为直连：节点域名解析必须直连（节点未连通前经代理查询是鸡生蛋），
+ * 故无论原后缀是 #DIRECT 还是指向代理组，一律改 #DIRECT。
+ */
+function toDirectEncryptedDns(dns) {
+  const str = String(dns).trim();
   const hashIndex = str.indexOf('#');
-  if (hashIndex === -1) return str;
-
-  const prefix = str.slice(0, hashIndex).trim();
-
-  const suffix = str
-    .slice(hashIndex + 1)
-    .toLowerCase()
-    .trim();
-
-  if (suffix.includes('direct') || suffix.includes('直连')) return prefix + '#DIRECT';
-
-  return prefix;
+  const prefix = (hashIndex === -1 ? str : str.slice(0, hashIndex)).trim();
+  return prefix + '#DIRECT';
 }
 
 /**
@@ -2152,33 +2160,35 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
     );
   };
 
-  const privateDNS = [
-    ...new Set(
-      [...toDnsList(originalDnsConfig['nameserver']), ...proxyServerNameservers]
-        .map(stripDnsSuffix)
-        .filter((dns) => dns.length > 0 && !isCommonDns(dns)),
-    ),
-  ];
+  // 私有 DNS 加固（防泄漏）：只保留加密的（https:// DoH / tls:// DoT），明文条目丢弃；
+  // 保留下来的只进入 proxy-server-nameserver 解析节点域名，不进普通 nameserver/policy，
+  // 机场无从知道普通域名查询。明文私有 DNS 全被丢弃时回落到自带加密列表，不会为空。
+  const privateCandidates = [...toDnsList(originalDnsConfig['nameserver']), ...proxyServerNameservers].filter(
+    (dns) => String(dns ?? '').trim().length > 0 && !isCommonDns(dns),
+  );
+  const privateDNS = [...new Set(privateCandidates.filter(isEncryptedDns).map(toDirectEncryptedDns))];
+  const droppedPlainPrivateCount = privateCandidates.filter((dns) => !isEncryptedDns(dns)).length;
+  if (droppedPlainPrivateCount > 0 && typeof console !== 'undefined' && console.warn) {
+    console.warn(`[dns] 已丢弃 ${droppedPlainPrivateCount} 条明文私有 DNS，节点域名改走加密 DNS 解析`);
+  }
+  const proxyServerNameserverList = [...new Set([...privateDNS, ...proxyServerDNS])];
 
+  // 订阅自带的节点域名 policy：同样只留加密条目并强制 #DIRECT；
+  // 明文条目丢弃后该域名回落到 proxy-server-nameserver 的加密列表。
   const nodeDomainPolicies = {};
   for (const [domain, dns] of policyEntries) {
     if (!matchProxyDomain(domain) || dns == null) continue;
 
-    const dnsList = toDnsList(dns)
-      .map(stripDnsSuffix)
-      .filter((item) => item.length > 0);
+    const dnsList = [
+      ...new Set(
+        toDnsList(dns)
+          .filter((item) => String(item ?? '').trim().length > 0 && isEncryptedDns(item))
+          .map(toDirectEncryptedDns),
+      ),
+    ];
     if (dnsList.length === 0 || dnsList.some((item) => isLocalListenDns(item, listen))) continue;
 
     nodeDomainPolicies[domain] = Array.isArray(dns) ? dnsList : dnsList[0];
-  }
-
-  if (privateDNS.length > 0) {
-    const coveredPatterns = Object.keys(nodeDomainPolicies);
-    for (const domain of proxyDomains) {
-      if (!coveredPatterns.some((pattern) => matchDomainPattern(pattern, domain))) {
-        nodeDomainPolicies[domain] = privateDNS;
-      }
-    }
   }
 
   const matchedPolicyDomains = Object.keys(nodeDomainPolicies);
@@ -2208,15 +2218,18 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
       ...proxyFakeIpFilter,
     ],
     'default-nameserver': defaultDNS,
-    'proxy-server-nameserver': proxyServerDNS,
+    'proxy-server-nameserver': proxyServerNameserverList,
     ...(Object.keys(proxyServerPolicy).length > 0 && {
       'proxy-server-nameserver-policy': proxyServerPolicy,
     }),
     nameserver: foreignDNS,
     'nameserver-policy': {
-      '*': 'system',
+      // 不写 '*': 'system'：Concord 的 * 只匹配单标签名、实际几乎不生效，只会误导维护；
+      // 未命中 policy 的域名落到 nameserver（foreignDNS 经代理）。private 保留 system 供内网解析。
       'rule-set:private': 'system',
-      'rule-set:douyin': ['180.184.1.1#DIRECT', '180.184.2.2#DIRECT'],
+      // 抖音原用火山引擎明文 180.184.1.1/180.184.2.2，无已知 DoH/DoT 端点，
+      // 改走加密 chinaDNS（防明文泄漏；代价是抖音 CDN 调度可能略逊于专用 DNS）。
+      'rule-set:douyin': chinaDNS,
       'rule-set:cn': chinaDNS,
     },
     'direct-nameserver': chinaDNS,
@@ -2283,8 +2296,8 @@ function main(config) {
     ...(ruleOptionsEnable.屏蔽代理QUIC流量 ? blockForeignQuic : []),
     ...functionalRules,
     'RULE-SET,geolocation-!cn,默认代理',
-    'RULE-SET,cn_ip,直连',
-    'RULE-SET,private_ip,DIRECT',
+    'RULE-SET,cn_ip,直连,no-resolve', // no-resolve：只匹配纯 IP 连接，不为域名触发本地解析（防泄漏/污染拽直连）
+    'RULE-SET,private_ip,DIRECT,no-resolve',
     ...functionalIpRules,
     `MATCH,${ruleOptionsEnable.极简国内外分流模式 ? '默认代理' : '漏网之鱼'}`,
     'NETWORK,UDP,REJECT',
