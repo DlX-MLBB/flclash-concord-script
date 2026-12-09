@@ -15,6 +15,9 @@
  * 防 DNS 泄漏（2026-12-10）：全部上游加密（删明文 114/国内明文/国外明文 1.1.1.1，抖音改加密 chinaDNS）、
  *   IP 规则全加 no-resolve、删 nameserver-policy '*' 误导行；机场加密私有 DNS 只保留给节点域名解析
  *   （proxy-server-nameserver，强制 #DIRECT），明文私有 DNS 丢弃。
+ * 紧急修复（2026-12-10）：有加密私有 DNS 时节点域名只用私有 DNS 解析、不混公共 DNS——
+ *   节点域名可能是私有域名（split-horizon，只有机场私有 DNS 能解析），Concord 并发查询
+ *   取最快应答，公共 DNS 的 NXDOMAIN 会抢答导致节点域名「不存在」、节点连不上。
  */
 
 // --- 静态配置区域 ---
@@ -2112,6 +2115,13 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
   // 私有 DNS 加固（防泄漏）：只保留加密的（https:// DoH / tls:// DoT），明文条目丢弃；
   // 保留下来的只进入 proxy-server-nameserver 解析节点域名，不进普通 nameserver/policy，
   // 机场无从知道普通域名查询。明文私有 DNS 全被丢弃时回落到自带加密列表，不会为空。
+  // 紧急修复：有加密私有 DNS 时，proxy-server-nameserver 只放私有 DNS、绝不混公共 DNS。
+  // 节点域名可能是私有域名（split-horizon，只有机场私有 DNS 能解析，公共 DNS 返回
+  // NXDOMAIN）；Concord 对列表并发查询取最快应答，公共 DNS 的 NXDOMAIN 会抢答，
+  // 表现为节点域名「不存在」、节点连不上。私有 DNS 只有一个条目时确实是单点：
+  // 它挂了节点域名就解析不了——但混公共 DNS 不是冗余、是必坏（抢答），Concord 也没有
+  // 经核实的「失败才用」的顺序 fallback 可用于 proxy-server-nameserver，故不混。
+  // 真要冗余，只能等机场订阅给出第二个私有 DNS 条目。
   const privateCandidates = [...toDnsList(originalDnsConfig['nameserver']), ...proxyServerNameservers].filter(
     (dns) => String(dns ?? '').trim().length > 0 && !isCommonDns(dns),
   );
@@ -2120,10 +2130,11 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
   if (droppedPlainPrivateCount > 0 && typeof console !== 'undefined' && console.warn) {
     console.warn(`[dns] 已丢弃 ${droppedPlainPrivateCount} 条明文私有 DNS，节点域名改走加密 DNS 解析`);
   }
-  const proxyServerNameserverList = [...new Set([...privateDNS, ...proxyServerDNS])];
+  const proxyServerNameserverList = privateDNS.length > 0 ? privateDNS : [...proxyServerDNS];
 
-  // 订阅自带的节点域名 policy：同样只留加密条目并强制 #DIRECT；
-  // 明文条目丢弃后该域名回落到 proxy-server-nameserver 的加密列表。
+  // 订阅自带的节点域名 policy：同样只留私有加密条目并强制 #DIRECT，公共 DNS 条目一并
+  // 剔除（同上，防 NXDOMAIN 并发抢答）；剔除后为空的域名回落到 proxy-server-nameserver
+  // （有私有 DNS 时即私有 DNS，无则自带加密列表）。
   const nodeDomainPolicies = {};
   for (const [domain, dns] of policyEntries) {
     if (!matchProxyDomain(domain) || dns == null) continue;
@@ -2131,7 +2142,7 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
     const dnsList = [
       ...new Set(
         toDnsList(dns)
-          .filter((item) => String(item ?? '').trim().length > 0 && isEncryptedDns(item))
+          .filter((item) => String(item ?? '').trim().length > 0 && isEncryptedDns(item) && !isCommonDns(item))
           .map(toDirectEncryptedDns),
       ),
     ];
