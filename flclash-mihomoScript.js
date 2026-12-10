@@ -2221,6 +2221,11 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
       // 之前，Concord policy 按条目顺序首命中，否则会被 cn 集抢去国内解析。
       '+.google.cn': foreignDNS,
       '+.googleapis.cn': foreignDNS,
+      // 国外域名显式走 foreignDNS：policy 首命中后不再落 nameserver 列表。
+      // 这样即使 FlClash 客户端开启「追加系统 DNS」（往 nameserver 末尾加
+      // system:// 并发查询），国外域名也不会被系统 DNS 的污染应答抢答；
+      // 仍建议在客户端关掉该开关，未被 !cn 集覆盖的国外域名靠它兜底会漏。
+      'rule-set:geolocation-!cn': foreignDNS,
       'rule-set:cn': chinaDNS,
     },
     'direct-nameserver': chinaDNS,
