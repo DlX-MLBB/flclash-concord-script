@@ -84,16 +84,24 @@ const ruleOptionsEnable = {
 
 // Google 中国域名例外：google 集含 google.cn/googleapis.cn，但 prefixRules 的
 // 全量 cn 集（+.cn）排在分流组之前会把它们抢成直连。以下规则插在
-// AdBlock 之后、prefixRules 之前，统一走 Google 组；仅 services.googleapis.cn
-// 保留直连（hosts 已将其别名到 services.googleapis.com，是 Play 下载的国内端点）。
+// AdBlock 之后、prefixRules 之前，统一走 Google 组。services.googleapis.cn
+// 是国内版 Play 服务的 API 域名，必须与下载 CDN 同走代理：若它直连/国内解析，
+// 返回的是国内 CDN（xn--ngstr-lra8j.com）地址，该 CDN 拒绝国外 IP，而下载域名
+// 又走代理，出口不一致导致 Play 一直「等待中」；hosts 已将其别名到
+// services.googleapis.com，别名解析到国外 IP 后再直连同样连不上。故统一代理。
 // 顺带补 recaptcha.net 后缀（google 集只有 www.recaptcha.net 精确条目，
 // api.recaptcha.net 原落「默认代理」，现统一进 Google 组）。
 const googleCnRules = ruleOptionsEnable.Google
   ? [
-      'DOMAIN,services.googleapis.cn,直连',
+      'DOMAIN,services.googleapis.cn,Google',
       'DOMAIN-SUFFIX,google.cn,Google',
       'DOMAIN-SUFFIX,googleapis.cn,Google',
       'DOMAIN-SUFFIX,recaptcha.net,Google',
+      // Play 下载 CDN 显式写死，不依赖 google 规则集下载/加载状态
+      'DOMAIN-SUFFIX,gvt1.com,Google',
+      'DOMAIN-SUFFIX,gvt2.com,Google',
+      'DOMAIN-SUFFIX,gvt3.com,Google',
+      'DOMAIN-SUFFIX,xn--ngstr-lra8j.com,Google',
     ]
   : [];
 
@@ -2231,6 +2239,11 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
       '+.youtube.com': foreignDNS,
       '+.ytimg.com': foreignDNS,
       '+.googlevideo.com': foreignDNS,
+      '+.gvt1.com': foreignDNS,
+      '+.gvt2.com': foreignDNS,
+      '+.gvt3.com': foreignDNS,
+      '+.ggpht.com': foreignDNS,
+      '+.xn--ngstr-lra8j.com': foreignDNS,
       '+.github.com': foreignDNS,
       '+.githubusercontent.com': foreignDNS,
       '+.githubassets.com': foreignDNS,
