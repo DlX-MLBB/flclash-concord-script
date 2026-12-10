@@ -1,6 +1,6 @@
 /**
  * FlClash 电脑版（Windows，Concord 内核）配置覆写脚本（全量版）
- * 适配版本：FlClash v0.9.6-pre.1+2（concord-net/FlClash，Concord 内核）
+ * 适配版本：FlClash v0.9.6-pre.2（concord-net/FlClash，Concord 内核）
  * 入口：function main(config)，由 FlClash 以 QuickJS 执行，config 为订阅配置的 JSON 对象，须 return 新配置对象
  * 原脚本：AIsouler/MyClash Script/mihomoScript.js（源仓库 https://github.com/AIsouler/MyClash）
  * 基础：手机版 flclash-mihomoScript.js（已含：关局域网开放代理；通知节点强词无条件过滤、
@@ -27,6 +27,11 @@
  * 注意：仅适用于覆写机场订阅（读取 config.proxies）；不要覆写手写配置。
  * 配套：FlClash「网络 → 覆写项」的 DNS/TUN 覆写项请留空，避免覆盖本脚本的 DNS/TUN；
  *   TUN 开关本身由 FlClash 客户端接管，脚本里的 tun 是配置默认值，以客户端开关为准。
+ * pre.2 适配（2026-12-10）：脚本接口无变化（main(config)/QuickJS 与 pre.1+2 逐字相同）；
+ *   pre.2 起客户端默认保留订阅 dns.listen（仅安全模式关闭），本脚本显式写 listen:''
+ *   不开本地 DNS 监听、append-system:false 不追加系统 DNS；删 MATCH 后不可达的
+ *   NETWORK,UDP,REJECT（零行为变化，免 pre.2 仪表盘配置告警预览刷屏）。
+ *   另：pre.2 修复系统代理流量进程规则匹配，进程直连清单在系统代理模式下也生效。
  */
 
 // --- 静态配置区域 ---
@@ -2249,6 +2254,12 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
 
   const dns = {
     enable: true,
+    // pre.2 起客户端默认保留订阅 dns.listen（仅安全模式关闭）；显式写空不开本地
+    // DNS 监听，避免订阅自带监听在局域网开放解析服务。机场私有 DNS 为加密
+    // DoH/DoT 时不依赖本地监听；若机场靠本地 listen 解析节点域名，hosts 改写已兜底。
+    listen: '',
+    // 不追加系统 DNS（客户端「追加系统 DNS」开关开启时仍会覆盖为 true，须在客户端关掉）
+    'append-system': false,
     ipv6: true,
     'use-hosts': true,
     'cache-algorithm': 'arc',
@@ -2374,7 +2385,6 @@ function main(config) {
     'RULE-SET,private_ip,DIRECT,no-resolve',
     ...functionalIpRules,
     `MATCH,${ruleOptionsEnable.极简国内外分流模式 ? '默认代理' : '漏网之鱼'}`,
-    'NETWORK,UDP,REJECT',
   ];
 
   newConfig['mixed-port'] = 7890;

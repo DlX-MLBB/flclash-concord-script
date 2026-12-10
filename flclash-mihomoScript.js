@@ -1,6 +1,6 @@
 /**
  * FlClash（Concord 内核）配置覆写脚本（全量版）
- * 适配版本：FlClash v0.9.6-pre.1+2（concord-net/FlClash，Concord 内核）
+ * 适配版本：FlClash v0.9.6-pre.2（concord-net/FlClash，Concord 内核）
  * 入口：function main(config)，由 FlClash 以 QuickJS 执行，config 为订阅配置的 JSON 对象，须 return 新配置对象
  * 原脚本：AIsouler/MyClash Script/mihomoScript.js
  * 源仓库：https://github.com/AIsouler/MyClash
@@ -18,6 +18,10 @@
  * 紧急修复（2026-12-10）：有加密私有 DNS 时节点域名只用私有 DNS 解析、不混公共 DNS——
  *   节点域名可能是私有域名（split-horizon，只有机场私有 DNS 能解析），Concord 并发查询
  *   取最快应答，公共 DNS 的 NXDOMAIN 会抢答导致节点域名「不存在」、节点连不上。
+ * pre.2 适配（2026-12-10）：脚本接口无变化（main(config)/QuickJS 与 pre.1+2 逐字相同）；
+ *   pre.2 起客户端默认保留订阅 dns.listen（仅安全模式关闭），本脚本显式写 listen:''
+ *   不开本地 DNS 监听、append-system:false 不追加系统 DNS；删 MATCH 后不可达的
+ *   NETWORK,UDP,REJECT（零行为变化，免 pre.2 仪表盘配置告警预览刷屏）。
  */
 
 // --- 静态配置区域 ---
@@ -2198,6 +2202,12 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
 
   const dns = {
     enable: true,
+    // pre.2 起客户端默认保留订阅 dns.listen（仅安全模式关闭）；显式写空不开本地
+    // DNS 监听，避免订阅自带监听在局域网开放解析服务。机场私有 DNS 为加密
+    // DoH/DoT 时不依赖本地监听；若机场靠本地 listen 解析节点域名，hosts 改写已兜底。
+    listen: '',
+    // 不追加系统 DNS（客户端「追加系统 DNS」开关开启时仍会覆盖为 true，须在客户端关掉）
+    'append-system': false,
     ipv6: true,
     'use-hosts': true,
     'cache-algorithm': 'arc',
@@ -2318,7 +2328,6 @@ function main(config) {
     'RULE-SET,private_ip,DIRECT,no-resolve',
     ...functionalIpRules,
     `MATCH,${ruleOptionsEnable.极简国内外分流模式 ? '默认代理' : '漏网之鱼'}`,
-    'NETWORK,UDP,REJECT',
   ];
 
   newConfig['mixed-port'] = 7890;
