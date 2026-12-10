@@ -2272,6 +2272,19 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
       // 之前，Concord policy 按条目顺序首命中，否则会被 cn 集抢去国内解析。
       '+.google.cn': foreignDNS,
       '+.googleapis.cn': foreignDNS,
+      // 高频国外域名显式写死 foreignDNS，不依赖 rule-set 下载/加载状态：
+      // direct-nameserver-follow-policy 下，直连拨号解析也先命中这里经代理查，
+      // 不会落到 chinaDNS 直连拿到国内污染/调度应答。
+      '+.google.com': foreignDNS,
+      '+.googleapis.com': foreignDNS,
+      '+.gstatic.com': foreignDNS,
+      '+.googleusercontent.com': foreignDNS,
+      '+.youtube.com': foreignDNS,
+      '+.ytimg.com': foreignDNS,
+      '+.googlevideo.com': foreignDNS,
+      '+.github.com': foreignDNS,
+      '+.githubusercontent.com': foreignDNS,
+      '+.githubassets.com': foreignDNS,
       // 国外域名显式走 foreignDNS：policy 首命中后不再落 nameserver 列表。
       // 这样即使 FlClash 客户端开启「追加系统 DNS」（往 nameserver 末尾加
       // system:// 并发查询），国外域名也不会被系统 DNS 的污染应答抢答；
