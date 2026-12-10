@@ -82,6 +82,21 @@ const ruleOptionsEnable = {
   链式代理: false, // 是否启用链式代理（自定义节点作为落地节点，经“链式中转”策略组中转）
 };
 
+// Google 中国域名例外：google 集含 google.cn/googleapis.cn，但 prefixRules 的
+// 全量 cn 集（+.cn）排在分流组之前会把它们抢成直连。以下规则插在
+// AdBlock 之后、prefixRules 之前，统一走 Google 组；仅 services.googleapis.cn
+// 保留直连（hosts 已将其别名到 services.googleapis.com，是 Play 下载的国内端点）。
+// 顺带补 recaptcha.net 后缀（google 集只有 www.recaptcha.net 精确条目，
+// api.recaptcha.net 原落「默认代理」，现统一进 Google 组）。
+const googleCnRules = ruleOptionsEnable.Google
+  ? [
+      'DOMAIN,services.googleapis.cn,直连',
+      'DOMAIN-SUFFIX,google.cn,Google',
+      'DOMAIN-SUFFIX,googleapis.cn,Google',
+      'DOMAIN-SUFFIX,recaptcha.net,Google',
+    ]
+  : [];
+
 // 定义前置规则
 const prefixRules = [
   // 私有网络直连
@@ -441,7 +456,10 @@ const serviceConfigs = [
     name: 'FCM',
     baseOption: selectBaseOption,
     direct: true,
-    defaultSelected: '直连',
+    // 默认走代理：FCM 长连接（mtalk.google.com:5228-5230）直连在国内常被干扰/延迟，
+    // 推送不及时；组内仍保留「直连」可选。注意 profile store-selected 可能记住旧选择，
+    // 升级后需在 FCM 组手动确认一次选的是「默认代理」。
+    defaultSelected: '默认代理',
     providers: {
       googlefcm: {
         ...ruleProviderCommonDomain,
@@ -487,6 +505,10 @@ const serviceConfigs = [
   {
     name: 'AI',
     baseOption: selectBaseOption,
+    // priority：AI 规则排到分流组最前。Gemini/NotebookLM/AI Studio 等 Google AI
+    // 域名同时在 google 集里，若先命中 Google 组会跟随默认代理（可能落香港等
+    // Gemini 不可用地区）；先命中 AI 组（默认美国）保证可用性。
+    priority: true,
     defaultSelected: '美国',
     providers: {
       ai: {
@@ -2195,6 +2217,10 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
       // 抖音原用火山引擎明文 180.184.1.1/180.184.2.2，无已知 DoH/DoT 端点，
       // 改走加密 chinaDNS（防明文泄漏；代价是抖音 CDN 调度可能略逊于专用 DNS）。
       'rule-set:douyin': chinaDNS,
+      // Google 中国域名与路由一致走国外加密 DNS（经代理）：须写在 rule-set:cn
+      // 之前，Concord policy 按条目顺序首命中，否则会被 cn 集抢去国内解析。
+      '+.google.cn': foreignDNS,
+      '+.googleapis.cn': foreignDNS,
       'rule-set:cn': chinaDNS,
     },
     'direct-nameserver': chinaDNS,
@@ -2252,6 +2278,7 @@ function main(config) {
 
   newConfig['rules'] = [
     ...priorityRules,
+    ...googleCnRules,
     ...prefixRules,
     ...(ruleOptionsEnable.屏蔽代理QUIC流量 ? blockForeignQuic : []),
     ...functionalRules,
