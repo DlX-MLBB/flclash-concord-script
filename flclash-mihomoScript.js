@@ -90,6 +90,11 @@ const prefixRules = [
 
   // 国内直连
   'RULE-SET,geolocation-cn,直连',
+  // 全量 cn 域名集兜底：geolocation-cn 是精选集，不含部分高频国内域名
+  // （如大型国内平台的主域名）；cn 集本已用于 DNS policy/fake-ip-filter，
+  // 进路由不增加下载。cn_ip 已加 no-resolve 不再为域名触发解析兜底，
+  // 缺了这条，未被精选集覆盖的国内域名会落到 MATCH「漏网之鱼」。
+  'RULE-SET,cn,直连',
   'RULE-SET,games_cn,直连', // 已包含 steam 下载域名
   'RULE-SET,games_download_cn,直连',
   'RULE-SET,synology,直连',
