@@ -86,6 +86,12 @@ const ruleOptionsEnable = {
   链式代理: false, // 是否启用链式代理（自定义节点作为落地节点，经“链式中转”策略组中转）
 };
 
+// HTTPDNS 拦截开关：国内 App 常用 HTTPDNS（走 HTTP 接口查域名，如 dns.weixin.qq.com、
+// httpdns.alicdn.com）绕过系统 DNS，等于绕过本脚本的 DNS 防泄漏与分流；
+// 拦截后 App 回退到系统 DNS。个别国内 App 若因此异常/变慢，把此开关改 false。
+const httpDnsBlockEnable = true;
+const httpDnsRules = httpDnsBlockEnable ? ['RULE-SET,httpdns,REJECT'] : [];
+
 // Google 中国域名例外：google 集含 google.cn/googleapis.cn，但 prefixRules 的
 // 全量 cn 集（+.cn）排在分流组之前会把它们抢成直连。以下规则插在
 // AdBlock 之后、prefixRules 之前，统一走 Google 组。services.googleapis.cn
@@ -364,6 +370,20 @@ const baseRuleProviders = {
     ...ruleProviderCommonDomain,
     url: `${ruleSetBaseUrl}geosite/fakeip-filter.mrs`,
     path: './ruleset/fakeip-filter.mrs',
+  },
+  // 系统联网检测域名：只进 fake-ip-filter（见 DNS 段），让探活拿到真实 IP，
+  // 不参与路由分流；connectivitycheck.gstatic.com 等被 fake-ip 劫持时
+  // 系统会误判无网/需登录，可能连带 Play 等网络校验异常。
+  'connectivity-check': {
+    ...ruleProviderCommonDomain,
+    url: `${ruleSetBaseUrl}geosite/connectivity-check.mrs`,
+    path: './ruleset/connectivity-check.mrs',
+  },
+  // HTTPDNS 域名（拦截用，开关见 httpDnsBlockEnable）
+  httpdns: {
+    ...ruleProviderCommonDomain,
+    url: `${ruleSetBaseUrl}geosite/httpdns.mrs`,
+    path: './ruleset/httpdns.mrs',
   },
   cn: {
     ...ruleProviderCommonDomain,
@@ -2218,6 +2238,7 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
     'fake-ip-filter': [
       'rule-set:private',
       'rule-set:fakeip_filter',
+      'rule-set:connectivity-check',
       'rule-set:cn',
       ...(minimalModeEnabled ? [] : ruleOptionsEnable['FCM'] ? ['rule-set:googlefcm'] : []),
       ...proxyFakeIpFilter,
@@ -2319,6 +2340,7 @@ function main(config) {
 
   newConfig['rules'] = [
     ...priorityRules,
+    ...httpDnsRules, // AdBlock 之后、cn 直连集之前拦截 HTTPDNS
     ...googleCnRules,
     ...prefixRules,
     ...(ruleOptionsEnable.屏蔽代理QUIC流量 ? blockForeignQuic : []),
