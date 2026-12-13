@@ -29,8 +29,11 @@
  *   TUN 开关本身由 FlClash 客户端接管，脚本里的 tun 是配置默认值，以客户端开关为准。
  * pre.2 适配（2026-12-10）：脚本接口无变化（main(config)/QuickJS 与 pre.1+2 逐字相同）；
  *   pre.2 起客户端默认保留订阅 dns.listen（仅安全模式关闭），本脚本显式写 listen:''
- *   不开本地 DNS 监听、append-system:false 不追加系统 DNS；删 MATCH 后不可达的
- *   NETWORK,UDP,REJECT（零行为变化，免 pre.2 仪表盘配置告警预览刷屏）。
+ *   不开本地 DNS 监听、append-system:false 不追加系统 DNS。
+ * UDP 兜底（2026-12-14 恢复）：pre.2 适配时误删 MATCH 后的 NETWORK,UDP,REJECT
+ *   并误注「不可达、零行为变化」——实际节点不支持 UDP 时内核会跳过规则继续匹配、
+ *   甚至越过 MATCH，后面无规则则默认直连（上游 5149edf 说明）；已恢复此条兜底
+ *   fail-closed，防 QUIC/STUN 绕过代理泄漏真实 IP。
  *   另：pre.2 修复系统代理流量进程规则匹配，进程直连清单在系统代理模式下也生效。
  */
 
@@ -2407,6 +2410,11 @@ function main(config) {
     'RULE-SET,private_ip,DIRECT,no-resolve',
     ...functionalIpRules,
     `MATCH,${ruleOptionsEnable.极简国内外分流模式 ? '默认代理' : '漏网之鱼'}`,
+    // UDP 兜底（勿删）：选中节点不支持 UDP 时，内核会跳过上面的规则继续向下匹配、
+    // 甚至越过 MATCH，后面无规则则默认直连（上游 5149edf 说明）；此条 fail-closed
+    // 拒绝，防 QUIC/STUN 等 UDP 绕过代理直连、泄漏真实 IP。代价：不支持 UDP 的
+    // 节点上语音/游戏等 UDP 会失败而不是直连，属防泄漏取舍。
+    'NETWORK,UDP,REJECT',
   ];
 
   newConfig['mixed-port'] = 7890;
