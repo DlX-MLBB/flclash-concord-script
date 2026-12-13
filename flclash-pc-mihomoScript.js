@@ -170,6 +170,111 @@ const googleCnRules = ruleOptionsEnable.Google
     ]
   : [];
 
+// AI 补充域名（2026-12-14）：dler-io/Rules 的 AI Suite（人工精选）与 bett-rules
+// category-ai-!cn 求差集后，摘入 AI 专属条目，走 AI 组（默认美国）。
+// 来源：https://github.com/dler-io/Rules/blob/main/Clash/Provider/AI%20Suite.yaml
+// 已剔除共享基础设施（WorkOS/Stripe/Cloudflare 验证、Gemini 共享的 fonts/play/maps
+// 等通用 Google 域名、api.github.com、微软共享登录），避免把通用流量抢进 AI 组；
+// Copilot/Google AI 的专属主机名保留。ChatGPT Voice 的 IP 为纯 IP 连接（UDP）兜底，
+// 带 no-resolve 不为域名触发解析；节点须支持 UDP，否则会被末尾 UDP 兜底拒绝。
+const aiExtraRules = ruleOptionsEnable.AI
+  ? [
+      // Apple Intelligence / Siri ChatGPT
+      'DOMAIN,apple-relay.apple.com,AI',
+      'DOMAIN,apple-relay.cloudflare.com,AI',
+      'DOMAIN,apple-relay.fastly-edge.com,AI',
+      'DOMAIN,apple-relay.mask.apple-dns.net,AI',
+      'DOMAIN,cp4.cloudflare.com,AI',
+      'DOMAIN,gspe1-ssl.ls.apple.com,AI',
+      // Augment
+      'DOMAIN-SUFFIX,augment.com,AI',
+      'DOMAIN-SUFFIX,augmentcode.com,AI',
+      // ChatGPT Voice
+      'IP-CIDR,102.37.57.54/32,AI,no-resolve',
+      'IP-CIDR,13.71.25.29/32,AI,no-resolve',
+      'IP-CIDR,135.220.40.201/32,AI,no-resolve',
+      'IP-CIDR,172.203.39.49/32,AI,no-resolve',
+      'IP-CIDR,172.207.173.200/32,AI,no-resolve',
+      'IP-CIDR,172.214.226.198/32,AI,no-resolve',
+      'IP-CIDR,191.233.251.27/32,AI,no-resolve',
+      'IP-CIDR,20.162.96.163/32,AI,no-resolve',
+      'IP-CIDR,20.168.48.117/32,AI,no-resolve',
+      'IP-CIDR,20.184.36.134/32,AI,no-resolve',
+      'IP-CIDR,20.203.144.245/32,AI,no-resolve',
+      'IP-CIDR,20.74.221.21/32,AI,no-resolve',
+      'IP-CIDR,4.151.200.38/32,AI,no-resolve',
+      'IP-CIDR,4.155.146.196/32,AI,no-resolve',
+      'IP-CIDR,4.197.172.116/32,AI,no-resolve',
+      'IP-CIDR,4.217.235.100/32,AI,no-resolve',
+      'IP-CIDR,4.245.198.13/32,AI,no-resolve',
+      'IP-CIDR,40.118.236.137/32,AI,no-resolve',
+      'IP-CIDR,51.4.112.173/32,AI,no-resolve',
+      'IP-CIDR,52.143.181.161/32,AI,no-resolve',
+      'IP-CIDR,68.155.152.41/32,AI,no-resolve',
+      'IP-CIDR,72.146.20.246/32,AI,no-resolve',
+      'IP-CIDR,74.248.148.7/32,AI,no-resolve',
+      // Chorus
+      'DOMAIN-SUFFIX,chorus.sh,AI',
+      // Cursor
+      'DOMAIN,anysphere-binaries.s3.us-east-1.amazonaws.com,AI',
+      // Cursor shared sign-in
+      'DOMAIN,accounts.spacex.ai,AI',
+      // Dify.AI
+      'DOMAIN-SUFFIX,udify.app,AI',
+      // GitHub Copilot
+      'DOMAIN,copilot-reports.github.com,AI',
+      'DOMAIN,default.exp-tas.com,AI',
+      'DOMAIN,origin-tracker.githubusercontent.com,AI',
+      // Google AI Studio
+      'DOMAIN,waa-pa.clients6.google.com,AI',
+      // Google Antigravity / Gemini Code Assist
+      'DOMAIN-SUFFIX,cloudcode-pa.googleapis.com,AI',
+      'DOMAIN-SUFFIX,daily-cloudcode-pa.googleapis.com,AI',
+      'DOMAIN-SUFFIX,daily-cloudcode-pa.sandbox.googleapis.com,AI',
+      // Google Antigravity Enterprise / Gemini Enterprise
+      'DOMAIN-SUFFIX,aiplatform.eu.rep.googleapis.com,AI',
+      'DOMAIN-SUFFIX,aiplatform.googleapis.com,AI',
+      'DOMAIN-SUFFIX,aiplatform.mtls.googleapis.com,AI',
+      'DOMAIN-SUFFIX,aiplatform.us.rep.googleapis.com,AI',
+      'DOMAIN-SUFFIX,businessaicode.eu.rep.googleapis.com,AI',
+      'DOMAIN-SUFFIX,businessaicode.googleapis.com,AI',
+      'DOMAIN-SUFFIX,businessaicode.mtls.googleapis.com,AI',
+      'DOMAIN-SUFFIX,businessaicode.us.rep.googleapis.com,AI',
+      'DOMAIN-SUFFIX,discoveryengine.googleapis.com,AI',
+      'DOMAIN-SUFFIX,discoveryengine.mtls.googleapis.com,AI',
+      'DOMAIN-SUFFIX,eu-discoveryengine.googleapis.com,AI',
+      'DOMAIN-SUFFIX,eu-discoveryengine.mtls.googleapis.com,AI',
+      'DOMAIN-SUFFIX,us-discoveryengine.googleapis.com,AI',
+      'DOMAIN-SUFFIX,us-discoveryengine.mtls.googleapis.com,AI',
+      // Google Gemini Notebook / NotebookLM
+      'DOMAIN-SUFFIX,notebooklm.cloud.google.com,AI',
+      // Google Generative Language API
+      'DOMAIN,generativelanguage.mtls.googleapis.com,AI',
+      // Google Jules
+      'DOMAIN,jules.googleapis.com,AI',
+      // Google Opal
+      'DOMAIN,appcatalyst.pa.googleapis.com,AI',
+      'DOMAIN-SUFFIX,opal.goog,AI',
+      'DOMAIN-SUFFIX,opal.withgoogle.com,AI',
+      // JetBrains
+      'DOMAIN,api.jetbrains.cloud,AI',
+      // JetBrains shared sign-in
+      'DOMAIN,account.jetbrains.com,AI',
+      'DOMAIN,oauth.account.jetbrains.com,AI',
+      // Kiro
+      'DOMAIN,q.eu-central-1.amazonaws.com,AI',
+      'DOMAIN,q.us-east-1.amazonaws.com,AI',
+      // TRAE International
+      'DOMAIN-SUFFIX,traeapi.us,AI',
+      'DOMAIN,trae-api-sg.mchost.guru,AI',
+      'DOMAIN,trae-api-us.mchost.guru,AI',
+      // Zed
+      'DOMAIN-SUFFIX,zed.dev,AI',
+      // xAI / Grok
+      'DOMAIN-SUFFIX,grokusercontent.com,AI',
+    ]
+  : [];
+
 // 定义前置规则
 const prefixRules = [
   // 私有网络直连
@@ -607,6 +712,7 @@ const serviceConfigs = [
     icon: `${iconBaseUrl}OpenAI.svg`,
     rules: [
       'RULE-SET,ai,AI',
+      ...aiExtraRules,
       'DOMAIN,cdn.usefathom.com,AI',
       'DOMAIN-SUFFIX,intercom.io,AI',
       'DOMAIN-SUFFIX,intercomcdn.com,AI',
@@ -2337,6 +2443,19 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
       // 这样即使 FlClash 客户端开启「追加系统 DNS」（往 nameserver 末尾加
       // system:// 并发查询），国外域名也不会被系统 DNS 的污染应答抢答；
       // 仍建议在客户端关掉该开关，未被 !cn 集覆盖的国外域名靠它兜底会漏。
+      // AI 补充域名中不在 geolocation-!cn 集内的，显式走 foreignDNS；
+      // trae 的 mchost.guru 主机在 cn 集内，不写死会被 chinaDNS 国内解析。
+      '+.augment.com': foreignDNS,
+      '+.augmentcode.com': foreignDNS,
+      '+.chorus.sh': foreignDNS,
+      'accounts.spacex.ai': foreignDNS,
+      '+.udify.app': foreignDNS,
+      '+.opal.goog': foreignDNS,
+      '+.traeapi.us': foreignDNS,
+      'trae-api-sg.mchost.guru': foreignDNS,
+      'trae-api-us.mchost.guru': foreignDNS,
+      '+.zed.dev': foreignDNS,
+      '+.grokusercontent.com': foreignDNS,
       'rule-set:geolocation-!cn': foreignDNS,
       'rule-set:cn': chinaDNS,
     },
