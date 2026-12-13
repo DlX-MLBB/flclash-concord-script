@@ -95,6 +95,16 @@ const ruleOptionsEnable = {
 const httpDnsBlockEnable = true;
 const httpDnsRules = httpDnsBlockEnable ? ['RULE-SET,httpdns,REJECT'] : [];
 
+// 强力去广告开关（默认关）：AdRules 全量表（Cats-Team/AdRules，约 22.5 万条
+// 广告/追踪/恶意/HTTPDNS/PCDN 域名）叠加在现有 category-ads 精选表之上，
+// 国内 App 广告覆盖更全；但误杀面大——含百度/淘宝/腾讯系统计与活动子域，
+// 整表 REJECT 可能影响 App 统计上报、活动页、视频/投屏（PCDN 拦截副作用），
+// 且每次更新要拉约 5MB 文本集、占内存。改 true 开启后先真机观察
+// 微信/支付宝/视频 App 无异常再常开；异常改回 false 即完全回退。
+// 关时不生成 provider 与规则，不拉取该表。来源：https://github.com/Cats-Team/AdRules
+const adRulesEnable = false;
+const adRulesRules = adRulesEnable ? ['RULE-SET,adrules,REJECT'] : [];
+
 // Google 中国域名例外：google 集含 google.cn/googleapis.cn，但 prefixRules 的
 // 全量 cn 集（+.cn）排在分流组之前会把它们抢成直连。以下规则插在
 // AdBlock 之后、prefixRules 之前，统一走 Google 组。services.googleapis.cn
@@ -493,6 +503,19 @@ const baseRuleProviders = {
     url: `${ruleSetBaseUrl}geosite/httpdns.mrs`,
     path: './ruleset/httpdns.mrs',
   },
+  // AdRules 强力去广告全量表（开关见 adRulesEnable，默认关时不生成、不拉取）
+  ...(adRulesEnable
+    ? {
+        adrules: {
+          type: 'http',
+          behavior: 'domain',
+          format: 'text',
+          url: 'https://adrules.top/adrules_domainset.txt',
+          path: './ruleset/adrules.txt',
+          interval: 86400,
+        },
+      }
+    : {}),
   cn: {
     ...ruleProviderCommonDomain,
     url: `${ruleSetBaseUrl}geosite/cn.mrs`,
@@ -2462,6 +2485,7 @@ function main(config) {
 
   newConfig['rules'] = [
     ...priorityRules,
+    ...adRulesRules, // 强力去广告（默认关）：AI/AdBlock 之后、httpdns/cn 直连之前，AI 域名先命中不受影响
     ...httpDnsRules, // AdBlock 之后、cn 直连集之前拦截 HTTPDNS
     ...googleCnRules,
     ...prefixRules,
