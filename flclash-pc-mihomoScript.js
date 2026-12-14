@@ -157,6 +157,21 @@ const httpDnsRules = httpDnsBlockEnable ? ['RULE-SET,httpdns,REJECT'] : [];
 const adRulesEnable = false;
 const adRulesRules = adRulesEnable ? ['RULE-SET,adrules,REJECT'] : [];
 
+// 腾讯视频表外广告域名（常开，不绑 adRulesEnable）：2026-12-14 实查 AdRules
+// 全量表与 bett-rules category-ads 精选表均无以下域名，属社区去开屏清单的
+// 广告/推送/上报专属条目，故显式 REJECT。可能影响腾讯视频推送/上报，
+// 不伤正文（v.qq.com/video.qq.com/gtimg.cn 正文域名未拦）；
+// mmgdt.gtimg.cn 疑似广点通素材，风险中——gtimg.cn 为共享 CDN，只拦此子域。
+// 服务端贴片与 IP 直连/HTTPDNS 绕过域名规则的广告，此处拦不住。
+const tencentVideoAdRules = [
+  'DOMAIN-SUFFIX,qzs.qq.com,REJECT',
+  'DOMAIN,info4.video.qq.com,REJECT',
+  'DOMAIN,info6.video.qq.com,REJECT',
+  'DOMAIN,ios.video.mpush.qq.com,REJECT',
+  'DOMAIN-SUFFIX,rqd.qq.com,REJECT',
+  'DOMAIN-SUFFIX,mmgdt.gtimg.cn,REJECT',
+];
+
 // Google 中国域名例外：google 集含 google.cn/googleapis.cn，但 prefixRules 的
 // 全量 cn 集（+.cn）排在分流组之前会把它们抢成直连。以下规则插在
 // AdBlock 之后、prefixRules 之前，统一走 Google 组。services.googleapis.cn
@@ -2541,6 +2556,7 @@ function main(config) {
   // 因此 processCustomRules 里的代理规则对国内域名不生效，属有意取舍）。
   newConfig['rules'] = [
     ...priorityRules,
+    ...tencentVideoAdRules, // 腾讯视频表外广告域名（常开）：AI/AdBlock 之后、adrules/httpdns/cn 直连之前
     ...adRulesRules, // 强力去广告（默认关）：AI/AdBlock 之后、httpdns/cn 直连之前，AI 域名先命中不受影响
     ...httpDnsRules, // AdBlock 之后、cn 直连集之前拦截 HTTPDNS
     ...googleCnRules,
