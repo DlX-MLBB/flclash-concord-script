@@ -86,6 +86,7 @@ const ruleOptionsEnable = {
   // 以下为非分流策略配置
   极简国内外分流模式: false, // 是否启用极简国内外分流模式
   生成地区自动选择组: true, // 是否生成地区自动选择策略组
+  生成地区智能选择组: true, // 是否生成地区智能选择（Smart）策略组（同步上游 bfb1913，2026-12-16）
   隐藏地区手动选择组: false, // 是否隐藏地区手动选择策略组
   生成高低倍率组: true, // 是否生成低倍率/高倍率策略组
   生成家宽节点组: true, // 是否生成家宽（住宅/原生 IP）节点策略组
@@ -621,7 +622,7 @@ const urlTestBaseOption = {
   hidden: true,
 };
 
-// smart策略组通用配置（Concord 独有，地区自动组仍用 url-test）
+// smart策略组通用配置（Concord 独有，全局「自动选择」与各地区「-智能选择」组共用；地区「-自动选择」组仍用 url-test）
 // 字段依据 Concord 源码 crates/config/src/group.rs：通用字段 url/interval/timeout/
 // max-failed-times/empty-fallback/lazy/exclude-type/hidden/icon 对所有组类型都读，
 // smart 另读 tolerance 与 policy-priority；uselightgbm/collectdata/sample-rate/
@@ -1091,13 +1092,18 @@ const reservedNames = new Set([
   '直连',
   '其他节点',
   '其他节点-自动选择',
+  '其他节点-智能选择',
   '自建节点',
   '链式落地',
   dialerProxyName,
   ...directProxies.map((proxy) => proxy.name),
   ...baseGroups.map((group) => group.name),
   ...serviceConfigs.map((svc) => svc.name),
-  ...allRegionDefinitions.flatMap((region) => [region.name, `${region.name}-自动选择`]),
+  ...allRegionDefinitions.flatMap((region) => [
+    region.name,
+    `${region.name}-自动选择`,
+    `${region.name}-智能选择`,
+  ]),
 ]);
 
 /**
@@ -1279,37 +1285,51 @@ function filterAndNormalizeProxies(config) {
 // ---构建地区组和倍率组---
 
 /**
- * 构建地区策略组，可附带自动选择组
+ * 构建地区策略组，可附带自动选择组与智能选择（Smart）组
+ * 同步上游 AIsouler/MyClash（2026-12-16）：c1f7bb8 地区组顺序改为
+ * [自动选择, 智能选择, 节点...]，新装/重置默认走自动测速而非首个节点；
+ * bfb1913 各地区/倍率/家宽/其他组新增隐藏「地区-智能选择」smart 组，
+ * 参数与全局「自动选择」一致（smartBaseOption），图标用上游 Smart.svg，
+ * 选地区时可改选更抗超时的智能组。开关「生成地区智能选择组」默认开。
  */
 function createRegionGroup(name, icon, proxies) {
   const generateRegionAutoSelectEnabled = ruleOptionsEnable.生成地区自动选择组;
+  const generateRegionSmartEnabled = ruleOptionsEnable.生成地区智能选择组;
   const hideManualSelectGroupEnabled = ruleOptionsEnable.隐藏地区手动选择组;
 
+  const urlTestName = `${name}-自动选择`;
+  const smartName = `${name}-智能选择`;
+  const nestedProxies = [];
+  const nestedGroups = [];
+
   if (generateRegionAutoSelectEnabled) {
-    const urlTestName = `${name}-自动选择`;
-    return [
-      {
-        ...selectBaseOption,
-        name,
-        icon,
-        proxies: [...proxies, urlTestName],
-        hidden: hideManualSelectGroupEnabled,
-      },
-      {
-        ...urlTestBaseOption,
-        name: urlTestName,
-        proxies,
-      },
-    ];
+    nestedProxies.push(urlTestName);
+    nestedGroups.push({
+      ...urlTestBaseOption,
+      name: urlTestName,
+      proxies,
+    });
   }
+
+  if (generateRegionSmartEnabled) {
+    nestedProxies.push(smartName);
+    nestedGroups.push({
+      ...smartBaseOption,
+      name: smartName,
+      icon: `${iconBaseUrl}Smart.svg`,
+      proxies,
+    });
+  }
+
   return [
     {
       ...selectBaseOption,
       name,
       icon,
-      proxies,
+      proxies: [...nestedProxies, ...proxies],
       hidden: hideManualSelectGroupEnabled,
     },
+    ...nestedGroups,
   ];
 }
 
