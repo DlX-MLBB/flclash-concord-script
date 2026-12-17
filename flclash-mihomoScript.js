@@ -121,6 +121,17 @@ const tencentVideoAdRules = [
   'DOMAIN-SUFFIX,mmgdt.gtimg.cn,REJECT',
 ];
 
+// 腾讯游戏登录白名单直连（常开）：元梦之星等腾讯手游的登录 SDK（MSDK）
+// 与 GCloud 远程配置域名，排在 AI/AdBlock（priorityRules）之前直连，
+// 防 category-ads 精选表 / AdRules 全量表误杀导致登录/选服失败。
+// 只白名单这三个子域，不要白名单整个 qq.com（广点通等广告域名会全放行）。
+// 游戏服若纯 IP 直连，域名规则无效，需在访问控制里把游戏排除出 VPN。
+const tencentGameDirectRules = [
+  'DOMAIN-SUFFIX,ymzx.qq.com,直连',
+  'DOMAIN-SUFFIX,msdk.qq.com,直连',
+  'DOMAIN-SUFFIX,gcloud.qq.com,直连',
+];
+
 // Google 中国域名例外：google 集含 google.cn/googleapis.cn，但 prefixRules 的
 // 全量 cn 集（+.cn）排在分流组之前会把它们抢成直连。以下规则插在
 // AdBlock 之后、prefixRules 之前，统一走 Google 组。services.googleapis.cn
@@ -2519,6 +2530,7 @@ function main(config) {
   newConfig['hosts'] = hosts;
 
   newConfig['rules'] = [
+    ...tencentGameDirectRules, // 腾讯游戏登录白名单（常开）：AI/AdBlock 之前直连，防广告表误杀登录 SDK
     ...priorityRules,
     ...tencentVideoAdRules, // 腾讯视频表外广告域名（常开）：AI/AdBlock 之后、adrules/httpdns/cn 直连之前
     ...adRulesRules, // 强力去广告（默认关）：AI/AdBlock 之后、httpdns/cn 直连之前，AI 域名先命中不受影响
