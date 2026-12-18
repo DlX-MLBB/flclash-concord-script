@@ -35,6 +35,8 @@
  *   甚至越过 MATCH，后面无规则则默认直连（上游 5149edf 说明）；已恢复此条兜底
  *   fail-closed，防 QUIC/STUN 绕过代理泄漏真实 IP。
  *   另：pre.2 修复系统代理流量进程规则匹配，进程直连清单在系统代理模式下也生效。
+ * 异常节点容错（2026-12-19）：proxies 非数组按空处理，无名/非对象坏节点过滤跳过，
+ *   一个坏节点不拖死整份配置；过滤后全空仍报错。两版由 build/script-source.js 单源生成。
  */
 
 // --- 静态配置区域 ---
@@ -1224,7 +1226,15 @@ function filterAndNormalizeProxies(config) {
     ? rateRegionDefinitions.find((r) => r.name === highRateRegionName)?.regex
     : null;
 
-  const originalProxies = config.proxies || [];
+  // 异常节点容错：proxies 非数组按空处理；无名/非对象节点直接过滤，
+  // 一个坏节点不拖死整份配置；过滤后全空仍走下方空列表报错。
+  const originalProxies = (Array.isArray(config.proxies) ? config.proxies : []).filter(
+    (proxy) =>
+      proxy !== null &&
+      typeof proxy === 'object' &&
+      typeof proxy.name === 'string' &&
+      proxy.name.trim() !== '',
+  );
 
   const filteredRawProxies = originalProxies.filter((proxy) => {
     const type = String(proxy.type ?? '').toLowerCase();
