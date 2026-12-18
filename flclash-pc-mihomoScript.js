@@ -1297,11 +1297,11 @@ function filterAndNormalizeProxies(config) {
 
 /**
  * 构建地区策略组，可附带自动选择组与智能选择（Smart）组
- * 同步上游 AIsouler/MyClash（2026-12-16）：c1f7bb8 地区组顺序改为
- * [自动选择, 智能选择, 节点...]，新装/重置默认走自动测速而非首个节点；
- * bfb1913 各地区/倍率/家宽/其他组新增隐藏「地区-智能选择」smart 组，
- * 参数与全局「自动选择」一致（smartBaseOption），图标用上游 Smart.svg，
- * 选地区时可改选更抗超时的智能组。开关「生成地区智能选择组」默认开。
+ * 同步上游 AIsouler/MyClash：c1f7bb8/bfb1913（2026-12-16）各地区/倍率/家宽/其他组
+ * 新增隐藏「地区-智能选择」smart 组，参数与全局「自动选择」一致（smartBaseOption），
+ * 图标用上游 Smart.svg；613ff80（2026-12-18）地区组顺序改为
+ * [智能选择, 自动选择, 节点...]，新装/重置默认走智能选择，智能开关关时自动选择优先。
+ * 开关「生成地区智能选择组」默认开。
  */
 function createRegionGroup(name, icon, proxies) {
   const generateRegionAutoSelectEnabled = ruleOptionsEnable.生成地区自动选择组;
@@ -1313,21 +1313,21 @@ function createRegionGroup(name, icon, proxies) {
   const nestedProxies = [];
   const nestedGroups = [];
 
-  if (generateRegionAutoSelectEnabled) {
-    nestedProxies.push(urlTestName);
-    nestedGroups.push({
-      ...urlTestBaseOption,
-      name: urlTestName,
-      proxies,
-    });
-  }
-
   if (generateRegionSmartEnabled) {
     nestedProxies.push(smartName);
     nestedGroups.push({
       ...smartBaseOption,
       name: smartName,
       icon: `${iconBaseUrl}Smart.svg`,
+      proxies,
+    });
+  }
+
+  if (generateRegionAutoSelectEnabled) {
+    nestedProxies.push(urlTestName);
+    nestedGroups.push({
+      ...urlTestBaseOption,
+      name: urlTestName,
       proxies,
     });
   }
@@ -2121,10 +2121,11 @@ function applyHostsToProxies(proxies, hosts) {
 }
 
 /**
- * 判断 DNS 是否为加密通道（DoH https:// 或 DoT tls://，忽略 # 后缀与大小写）
+ * 判断 DNS 是否为加密通道（DoH https:// 或 DoT tls://，忽略 # 后缀与大小写）；
+ * scheme 后必须有非空 host，https://#DIRECT 之类空前缀条目不算（同步上游 3559d6a）
  */
 function isEncryptedDns(dns) {
-  return /^\s*(https|tls):\/\//i.test(String(dns ?? ''));
+  return /^\s*(https|tls):\/\/[^\s#/?]+/i.test(String(dns ?? ''));
 }
 
 /**
@@ -2139,10 +2140,65 @@ function toDirectEncryptedDns(dns) {
 }
 
 /**
- * 判断节点 server 是否为 IP 地址（IPv4 / IPv6），用于从节点域名集合中排除 IP 类型的 server
+ * 判断节点 server 是否为 IP 地址（IPv4 / IPv6），用于从节点域名集合中排除 IP 类型的 server。
+ * 严格校验（同步上游 3559d6a）：IPv4 每段 0-255 且不允许前导零；
+ * IPv6 支持压缩写法、方括号、zone id 与内嵌 IPv4。
  */
 function isIpAddress(server) {
-  return /^\d{1,3}(\.\d{1,3}){3}$/.test(server) || server.includes(':');
+  if (typeof server !== 'string') return false;
+  const value = server.trim();
+  if (value.length === 0) return false;
+
+  const isIPv4 = (str) => {
+    const octets = str.split('.');
+    return octets.length === 4 && octets.every((octet) => /^(?:0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255);
+  };
+
+  if (isIPv4(value)) return true;
+
+  let candidate = value;
+  if (candidate.startsWith('[') && candidate.endsWith(']')) {
+    candidate = candidate.slice(1, -1);
+  }
+  const zoneIndex = candidate.indexOf('%');
+  if (zoneIndex !== -1) {
+    const zone = candidate.slice(zoneIndex + 1);
+    if (zone.length === 0 || /[\s%]/.test(zone)) return false;
+    candidate = candidate.slice(0, zoneIndex);
+  }
+  if (!candidate.includes(':')) return false;
+
+  const sections = candidate.split('::');
+  if (sections.length > 2) return false;
+
+  const countGroups = (section, allowIPv4Tail) => {
+    if (section.length === 0) return 0;
+
+    const tokens = section.split(':');
+    let groups = 0;
+
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      if (i === tokens.length - 1 && allowIPv4Tail && token.includes('.')) {
+        if (!isIPv4(token)) return null;
+        groups += 2;
+      } else if (/^[0-9a-fA-F]{1,4}$/.test(token)) {
+        groups += 1;
+      } else {
+        return null;
+      }
+    }
+
+    return groups;
+  };
+
+  if (sections.length === 2) {
+    const headGroups = countGroups(sections[0], false);
+    const tailGroups = countGroups(sections[1], true);
+    return headGroups !== null && tailGroups !== null && headGroups + tailGroups <= 7;
+  }
+
+  return countGroups(candidate, true) === 8;
 }
 
 /**
@@ -2237,11 +2293,12 @@ const commonDnsIps = new Set(commonDnsList.filter((dns) => isIpAddress(dns)).map
 const commonDnsKeywords = commonDnsList.filter((dns) => !isIpAddress(dns));
 
 /**
- * 统一 DNS 列表写法：数组原样、单值包成数组、空值忽略，并剔除空白项
+ * 统一 DNS 列表写法：数组原样、单值包成数组、空值忽略，并剔除空白项与
+ * 空前缀项（仅写了 #DIRECT 之类，同步上游 3559d6a，避免无效条目被当成私有 DNS 保留）
  */
 function toDnsList(raw) {
   return (Array.isArray(raw) ? raw : raw === undefined || raw === null ? [] : [raw]).filter(
-    (dns) => String(dns ?? '').trim() !== '',
+    (dns) => String(dns ?? '').split('#')[0].trim() !== '',
   );
 }
 
@@ -2412,7 +2469,10 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
   // 经核实的「失败才用」的顺序 fallback 可用于 proxy-server-nameserver，故不混。
   // 真要冗余，只能等机场订阅给出第二个私有 DNS 条目。
   const privateCandidates = [...toDnsList(originalDnsConfig['nameserver']), ...proxyServerNameservers].filter(
-    (dns) => String(dns ?? '').trim().length > 0 && !isCommonDns(dns),
+    (dns) =>
+      String(dns ?? '').trim().length > 0 &&
+      !/^\s*(https|tls):\/\/\s*(#|$|\/|\?)/i.test(String(dns)) && // 空 host 条目直接剔除，不计明文丢弃
+      !isCommonDns(dns),
   );
   const privateDNS = [...new Set(privateCandidates.filter(isEncryptedDns).map(toDirectEncryptedDns))];
   const droppedPlainPrivateCount = privateCandidates.filter((dns) => !isEncryptedDns(dns)).length;
@@ -2447,7 +2507,7 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
       ? simplifyDomainPolicy(nodeDomainPolicies)
       : nodeDomainPolicies;
 
-  const originalFakeIpFilter = originalDnsConfig['fake-ip-filter'] || [];
+  const originalFakeIpFilter = toDnsList(originalDnsConfig['fake-ip-filter']);
   const proxyFakeIpFilter = originalFakeIpFilter.filter((pattern) => matchProxyDomain(pattern));
 
   const dns = {
