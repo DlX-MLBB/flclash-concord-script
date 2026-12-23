@@ -17,7 +17,7 @@
  *      （Concord 无 stack 选项、自带用户态协议栈，故不写 tun.stack）。
  *   4. allow-lan 仍为 false、只绑 127.0.0.1（安全默认与手机版一致，共享方法见 main 内注释）。
  * 其余（节点过滤、smart 自动选择、DNS、策略组、规则集、开关默认值）与手机版一致。
- * 防 DNS 泄漏（2026-12-10）：全部上游加密（删明文 114/国内明文/国外明文 1.1.1.1，抖音改加密 chinaDNS）、
+ * 防 DNS 泄漏（2026-12-10）：全部上游加密（删明文 114/国内明文/国外明文 1.1.1.1，抖音域名落 cn 集走加密 chinaDNS）、
  *   IP 规则全加 no-resolve、删 nameserver-policy '*' 误导行；机场加密私有 DNS 只保留给节点域名解析
  *   （proxy-server-nameserver，强制 #DIRECT），明文私有 DNS 丢弃。
  * 紧急修复（2026-12-10）：有加密私有 DNS 时节点域名只用私有 DNS 解析、不混公共 DNS——
@@ -597,11 +597,6 @@ const baseRuleProviders = {
     ...ruleProviderCommonDomain,
     url: `${ruleSetBaseUrl}geosite/cn.mrs`,
     path: './ruleset/cn.mrs',
-  },
-  douyin: {
-    ...ruleProviderCommonDomain,
-    url: `${ruleSetBaseUrl}geosite/douyin.mrs`,
-    path: './ruleset/douyin.mrs',
   },
 };
 
@@ -1909,6 +1904,32 @@ const defaultDNS = ['tls://223.5.5.5#DIRECT', 'https://1.12.12.12/dns-query#DIRE
 const proxyServerDNS = ['tls://223.5.5.5#DIRECT', 'https://doh.pub/dns-query#DIRECT'];
 
 /**
+ * 构建分流组域名规则集的 DNS 策略（同步上游 b4311ed）：将 foreignDNS 的
+ * #默认代理 后缀替换为对应分流组，以 rule-set:<规则集名> 为键写入
+ * nameserver-policy，使 DNS 出口与流量出口一致、CDN 按地区调度更准；
+ * 仅包含已启用的分流组，极简模式、含直连节点的组（direct，如 FCM/Microsoft）
+ * 与拒绝类组（AdBlock）不写入。本地适配：foreignDNS 保持加密 DoH，
+ * 不照抄上游明文 1.1.1.1。
+ */
+function buildRuleSetDnsPolicy() {
+  if (ruleOptionsEnable.极简国内外分流模式) return {};
+
+  const foreignDnsWithoutSuffix = foreignDNS.map((dns) => dns.split('#')[0]);
+  const ruleSetDnsPolicy = {};
+
+  for (const svc of serviceConfigs) {
+    if (svc.reject || svc.direct || !ruleOptionsEnable[svc.name] || !svc.providers) continue;
+
+    const groupDns = foreignDnsWithoutSuffix.map((dns) => `${dns}#${svc.name}`);
+    for (const [providerName, provider] of Object.entries(svc.providers)) {
+      if (provider.behavior === 'domain') ruleSetDnsPolicy[`rule-set:${providerName}`] = groupDns;
+    }
+  }
+
+  return ruleSetDnsPolicy;
+}
+
+/**
  * hosts 匹配优先级：精确 > +. > . > *（同级按出现顺序）
  */
 function hostSpecificity(pattern) {
@@ -2557,9 +2578,13 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
       // 不写 '*': 'system'：Concord 的 * 只匹配单标签名、实际几乎不生效，只会误导维护；
       // 未命中 policy 的域名落到 nameserver（foreignDNS 经代理）。private 保留 system 供内网解析。
       'rule-set:private': 'system',
-      // 抖音原用火山引擎明文 180.184.1.1/180.184.2.2，无已知 DoH/DoT 端点，
-      // 改走加密 chinaDNS（防明文泄漏；代价是抖音 CDN 调度可能略逊于专用 DNS）。
-      'rule-set:douyin': chinaDNS,
+      // 已启用分流组的域名规则集走各自组解析（同步上游 b4311ed，见
+      // buildRuleSetDnsPolicy）：写在显式条目与 rule-set:cn 之前，policy
+      // 首命中——服务域名先命中所属组（同时在 cn 集里也不会被国内解析抢先）；
+      // 规则集未下载/未加载时不命中，落到下方显式条目 foreignDNS 兜底。
+      // 抖音规则集已删（同上游提交）：抖音域名落 rule-set:cn 走加密 chinaDNS，
+      // 不再用火山引擎明文 DNS，行为与此前一致、少拉一个规则集。
+      ...buildRuleSetDnsPolicy(),
       // Google 中国域名与路由一致走国外加密 DNS（经代理）：须写在 rule-set:cn
       // 之前，Concord policy 按条目顺序首命中，否则会被 cn 集抢去国内解析。
       '+.google.cn': foreignDNS,
