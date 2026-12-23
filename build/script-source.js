@@ -86,7 +86,6 @@ const ruleOptionsEnable = {
   // 基础策略组
   手动选择: true, // 是否启用手动选择策略组
   自动选择: true, // 是否启用自动选择策略组
-  负载均衡: true, // 是否启用负载均衡策略组
 
   // 以下为分流策略配置
   FCM: true, // GoogleFCM服务
@@ -647,7 +646,7 @@ const baseRuleProviders = {
 // 策略组公共配置
 const groupBaseOption = {
   timeout: 5000,
-  url: 'https://www.apple.com/library/test/success.html',
+  url: 'https://captive.apple.com',
   'max-failed-times': 3,
   'empty-fallback': 'REJECT',
 };
@@ -665,7 +664,7 @@ const urlTestBaseOption = {
   interval: 600,
   lazy: true,
   tolerance: 50,
-  'exclude-type': 'DIRECT',
+  'exclude-type': 'direct',
   icon: `${iconBaseUrl}Auto.svg`,
   hidden: true,
 };
@@ -682,20 +681,8 @@ const smartBaseOption = {
   interval: 600,
   lazy: true,
   tolerance: 50,
-  'exclude-type': 'DIRECT',
+  'exclude-type': 'direct',
   icon: `${iconBaseUrl}Auto.svg`,
-  hidden: true,
-};
-
-// load-balance策略组通用配置
-const loadBalanceBaseOption = {
-  ...groupBaseOption,
-  type: 'load-balance',
-  interval: 600,
-  lazy: true,
-  strategy: 'sticky-sessions',
-  'exclude-type': 'DIRECT',
-  icon: `${iconBaseUrl}RoundRobin.svg`,
   hidden: true,
 };
 
@@ -712,12 +699,6 @@ const baseGroups = [
     baseOption: smartBaseOption,
     includeAll: true,
     icon: `${iconBaseUrl}Auto.svg`,
-  },
-  {
-    name: '负载均衡',
-    baseOption: loadBalanceBaseOption,
-    includeAll: true,
-    icon: `${iconBaseUrl}RoundRobin.svg`,
   },
 ];
 
@@ -1273,7 +1254,8 @@ function filterAndNormalizeProxies(config) {
 
   const filteredRawProxies = originalProxies.filter((proxy) => {
     const type = String(proxy.type ?? '').toLowerCase();
-    if (type === 'direct' || type === 'reject' || type === 'rematch') return false;
+    if (type === 'direct' || type === 'reject' || type === 'rematch' || type === 'tailscale' || type === 'dns')
+      return false;
 
     const matchableName = toMatchableName(proxy.name);
 
@@ -2392,15 +2374,38 @@ function parseListenValue(listenValue) {
 }
 
 /**
- * 回环地址：127.0.0.0/8、::1、::ffff:127.0.0.1、localhost
+ * 回环地址：localhost、127.0.0.0/8、::1、IPv4 映射回环（::ffff:127.0.0.0/104）
+ * 与 mihomo 判定对齐（netip.ParseAddr + Unmap + IsLoopback）：
+ * - listen 的 preResolve 只精确特判 "localhost"，其余 host 必须是合法 IP
+ *   （127.0.0.256 这类非法地址不算回环）；
+ * - 带点分 IPv4 尾部时先转成两组十六进制，使展开 / 混合压缩写法
+ *   （如 0:0:0:0:0:ffff:7f00:1、::ffff:127.0.0.2）都能归一到 ::ffff:7fxx:yyyy。
  */
 function isLoopbackHost(host) {
-  return (
-    host === 'localhost' ||
-    host === '::1' ||
-    host === '::ffff:127.0.0.1' ||
-    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
-  );
+  if (host === 'localhost') return true;
+
+  const isLoopbackIpv4 = (address) => address.startsWith('127.') && isIpAddress(address);
+  if (isLoopbackIpv4(host)) return true;
+  if (!host.includes(':')) return false;
+
+  const zoneIndex = host.indexOf('%');
+  if (zoneIndex !== -1) {
+    if (zoneIndex === host.length - 1) return false;
+    host = host.slice(0, zoneIndex);
+  }
+
+  const lastColon = host.lastIndexOf(':');
+  const tail = host.slice(lastColon + 1);
+  let normalized = host;
+  if (tail.includes('.')) {
+    if (!isLoopbackIpv4(tail)) return false;
+    const octets = tail.split('.').map(Number);
+    const hexTail = `${((octets[0] << 8) | octets[1]).toString(16)}:${((octets[2] << 8) | octets[3]).toString(16)}`;
+    normalized = `${host.slice(0, lastColon + 1)}${hexTail}`;
+  }
+
+  normalized = canonicalIp(normalized);
+  return normalized === '::1' || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(normalized);
 }
 
 /**
@@ -2495,7 +2500,9 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
     if (value === 'system' || value === 'system://') return true;
 
     const target = parseDnsAddress(value);
-    if (isLocalListenTarget(target, listen)) return true;
+    // 回环 DNS 一律过滤（不再要求与 listen 端口对上）：指向本机不可能是机场私有 DNS，
+    // 留下只会让节点域名解析落到本机监听、甚至与内核自身 DNS 形成回环。
+    if (isLoopbackHost(target.host) || isLocalListenTarget(target, listen)) return true;
 
     return (
       target.host.length > 0 &&
