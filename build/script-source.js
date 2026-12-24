@@ -1,12 +1,15 @@
 // @template
 // ============================================================
-// 单源模板：本文件是手机版/电脑版两份脚本的唯一源文件，不要直接导入 FlClash，
-// 也不要直接改生成产物。改脚本只改这里，然后跑 node build/build.mjs 生成两版。
+// 单源模板：本文件是手机/电脑 × 普通/强力去广告四份脚本的唯一源文件，
+// 不要直接导入 FlClash，也不要直接改生成产物。改脚本只改这里，
+// 然后跑 node build/build.mjs 一键生成四份。
 // 平台差异段用独占一行的标记表达：
 //   @platform mobile / @endplatform  仅手机版
 //   @platform pc / @endplatform      仅电脑版
-//   @template / @endtemplate         两版都去掉（如本段）
-// 标记外的代码两版共有。完整流程见同目录 README.md。
+//   @template / @endtemplate         四份都去掉（如本段）
+// 标记外的代码四份共有。强力版（文件名带 -ad）与同平台普通版仅
+// adRulesEnable 一行不同，由生成器改写（见下方开关注释），不要手工维护拷贝。
+// 完整流程见同目录 README.md。
 // ============================================================
 // @endtemplate
 /**
@@ -187,13 +190,18 @@ const processRules = processRulesEnable
 const httpDnsBlockEnable = true;
 const httpDnsRules = httpDnsBlockEnable ? ['RULE-SET,httpdns,REJECT'] : [];
 
-// 强力去广告开关（默认关）：AdRules 全量表（Cats-Team/AdRules，约 22.5 万条
-// 广告/追踪/恶意/HTTPDNS/PCDN 域名）叠加在现有 category-ads 精选表之上，
-// 国内 App 广告覆盖更全；但误杀面大——含百度/淘宝/腾讯系统计与活动子域，
-// 整表 REJECT 可能影响 App 统计上报、活动页、视频/投屏（PCDN 拦截副作用），
-// 且每次更新要拉约 5MB 文本集、占内存。改 true 开启后先真机观察
-// 微信/支付宝/视频 App 无异常再常开；异常改回 false 即完全回退。
+// 强力去广告开关（普通版默认关、-ad 强力版默认开）：AdRules 全量表
+// （Cats-Team/AdRules，约 22.5 万条广告/追踪/恶意/HTTPDNS/PCDN 域名）
+// 叠加在现有 category-ads 精选表之上，国内 App 广告覆盖更全；但误杀面大
+// ——含百度/淘宝/腾讯系统计与活动子域，整表 REJECT 可能影响 App 统计上报、
+// 活动页、登录/支付相关子域、视频/投屏（PCDN 拦截副作用），且每次更新
+// 要拉约 5MB 文本集、占内存。开启后先真机观察微信/支付宝/视频 App 无异常
+// 再常开；异常换回普通版 URL 即完全回退。
 // 关时不生成 provider 与规则，不拉取该表。来源：https://github.com/Cats-Team/AdRules
+// 注意：源文件里此开关必须保持 false 且独占一行——生成器据此生成普通版，
+// 并把同一行改写为 true 生成 -ad 强力版（flclash-mihomoScript-ad.js /
+// flclash-pc-mihomoScript-ad.js）。在 FlClash 里把脚本 URL 换成 -ad 版后，
+// 重新拉取脚本不会再把强力去广告覆盖回关；不要在本地手改此值。
 const adRulesEnable = false;
 const adRulesRules = adRulesEnable ? ['RULE-SET,adrules,REJECT'] : [];
 
