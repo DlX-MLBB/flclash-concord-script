@@ -86,7 +86,6 @@ const ruleOptionsEnable = {
 
   // 以下为非分流策略配置
   极简国内外分流模式: false, // 是否启用极简国内外分流模式
-  生成地区自动选择组: true, // 是否生成地区自动选择策略组
   生成地区智能选择组: true, // 是否生成地区智能选择（Smart）策略组（同步上游 bfb1913，2026-12-16）
   隐藏地区手动选择组: false, // 是否隐藏地区手动选择策略组
   生成高低倍率组: true, // 是否生成低倍率/高倍率策略组
@@ -462,7 +461,7 @@ const rateRegionDefinitions = [
   {
     name: lowRateRegionName,
     regex:
-      /^(?!.*(?:剩|期)).*(?:(?<![\d.])0(\.[0-5]|[*×✕✖⨯⨉x倍]))|(?:[*×✕✖⨯⨉x]0)|^(?!.*(?:客户端|软件)).*下载|低倍|免费|(?<![A-Za-z])free(?![A-Za-z])/i,
+      /^(?!.*(?:剩|期)).*(?:(?<![\d.])0(\.[0-5]|[*×✕✖⨯⨉x倍]))|(?:[*×✕✖⨯⨉x]0(?!\.))|^(?!.*(?:客户端|软件)).*下载|低倍|(?<![A-Za-z])free(?![A-Za-z])/i,
     icon: `${iconBaseUrl}Available.svg`,
   },
   {
@@ -619,19 +618,8 @@ const selectBaseOption = {
   type: 'select',
 };
 
-// url-test策略组通用配置
-const urlTestBaseOption = {
-  ...groupBaseOption,
-  type: 'url-test',
-  interval: 600,
-  lazy: true,
-  tolerance: 50,
-  'exclude-type': 'direct',
-  icon: `${iconBaseUrl}Auto.svg`,
-  hidden: true,
-};
-
-// smart策略组通用配置（Concord 独有，全局「自动选择」与各地区「-智能选择」组共用；地区「-自动选择」组仍用 url-test）
+// smart策略组通用配置（Concord 独有，全局「自动选择」与各地区「-智能选择」组共用；
+// 地区「-自动选择」url-test 组已同步上游 3fcb7b9 删除，2026-12-25）
 // 字段依据 Concord 源码 crates/config/src/group.rs：通用字段 url/interval/timeout/
 // max-failed-times/empty-fallback/lazy/exclude-type/hidden/icon 对所有组类型都读，
 // smart 另读 tolerance 与 policy-priority；uselightgbm/collectdata/sample-rate/
@@ -642,7 +630,7 @@ const smartBaseOption = {
   type: 'smart',
   interval: 600,
   lazy: true,
-  tolerance: 50,
+  tolerance: 30, // 同步上游 1fcac0a（2026-12-25）：50→30，换点更灵敏
   'exclude-type': 'direct',
   icon: `${iconBaseUrl}Auto.svg`,
   hidden: true,
@@ -1082,7 +1070,6 @@ const reservedNames = new Set([
   '漏网之鱼',
   '直连',
   '其他节点',
-  '其他节点-自动选择',
   '其他节点-智能选择',
   '自建节点',
   '链式落地',
@@ -1090,11 +1077,7 @@ const reservedNames = new Set([
   ...directProxies.map((proxy) => proxy.name),
   ...baseGroups.map((group) => group.name),
   ...serviceConfigs.map((svc) => svc.name),
-  ...allRegionDefinitions.flatMap((region) => [
-    region.name,
-    `${region.name}-自动选择`,
-    `${region.name}-智能选择`,
-  ]),
+  ...allRegionDefinitions.flatMap((region) => [region.name, `${region.name}-智能选择`]),
 ]);
 
 /**
@@ -1285,51 +1268,45 @@ function filterAndNormalizeProxies(config) {
 // ---构建地区组和倍率组---
 
 /**
- * 构建地区策略组，可附带自动选择组与智能选择（Smart）组
+ * 构建地区策略组，可附带智能选择（Smart）组
  * 同步上游 AIsouler/MyClash：c1f7bb8/bfb1913（2026-12-16）各地区/倍率/家宽/其他组
  * 新增隐藏「地区-智能选择」smart 组，参数与全局「自动选择」一致（smartBaseOption），
  * 图标用上游 Smart.svg；613ff80（2026-12-18）地区组顺序改为
- * [智能选择, 自动选择, 节点...]，新装/重置默认走智能选择，智能开关关时自动选择优先。
- * 开关「生成地区智能选择组」默认开。
+ * [智能选择, 自动选择, 节点...]，新装/重置默认走智能选择；
+ * 3fcb7b9（2026-12-25 同步）删各地区「-自动选择」url-test 组，只留智能选择，
+ * 地区组默认指向智能选择（智能开关关时直接列节点）。已存的「XX-自动选择」
+ * 选择在升级后会回退默认。开关「生成地区智能选择组」默认开。
  */
 function createRegionGroup(name, icon, proxies) {
-  const generateRegionAutoSelectEnabled = ruleOptionsEnable.生成地区自动选择组;
   const generateRegionSmartEnabled = ruleOptionsEnable.生成地区智能选择组;
   const hideManualSelectGroupEnabled = ruleOptionsEnable.隐藏地区手动选择组;
 
-  const urlTestName = `${name}-自动选择`;
-  const smartName = `${name}-智能选择`;
-  const nestedProxies = [];
-  const nestedGroups = [];
-
   if (generateRegionSmartEnabled) {
-    nestedProxies.push(smartName);
-    nestedGroups.push({
-      ...smartBaseOption,
-      name: smartName,
-      icon: `${iconBaseUrl}Smart.svg`,
-      proxies,
-    });
+    const smartName = `${name}-智能选择`;
+    return [
+      {
+        ...selectBaseOption,
+        name,
+        icon,
+        proxies: [smartName, ...proxies],
+        hidden: hideManualSelectGroupEnabled,
+      },
+      {
+        ...smartBaseOption,
+        name: smartName,
+        icon: `${iconBaseUrl}Smart.svg`,
+        proxies,
+      },
+    ];
   }
-
-  if (generateRegionAutoSelectEnabled) {
-    nestedProxies.push(urlTestName);
-    nestedGroups.push({
-      ...urlTestBaseOption,
-      name: urlTestName,
-      proxies,
-    });
-  }
-
   return [
     {
       ...selectBaseOption,
       name,
       icon,
-      proxies: [...nestedProxies, ...proxies],
+      proxies,
       hidden: hideManualSelectGroupEnabled,
     },
-    ...nestedGroups,
   ];
 }
 
@@ -2643,11 +2620,8 @@ function buildDnsAndHostsConfig(config, filteredProxies) {
     // 解决谷歌商店无法下载的问题
     'services.googleapis.cn': 'services.googleapis.com',
 
-    // 屏蔽哔哩哔哩PCDN，解决访问视频/直播卡顿问题
-    '+.mcdn.bilivideo.com': ['0.0.0.0'],
-    '+.mcdn.bilivideo.cn': ['0.0.0.0'],
-    '+.edge.mountaintoys.cn': ['0.0.0.0'],
-    '+.h2.smtcdns.net': ['0.0.0.0'],
+    // 注：原哔哩哔哩 PCDN hosts 拦截（mcdn.bilivideo 等 4 条）已同步上游 f2fa349
+    // 移除（2026-12-25）：实测拦截会让部分 B 站网页视频卡 0 秒报 4004。
   };
 
   return { dns, hosts, proxies: mappedProxies };
